@@ -21,7 +21,8 @@ use report::{Report, Style};
 /// Reads a Samsung firmware package and reports the Android version, kernel,
 /// security patch and whether known kernel exploits still work on it.
 #[derive(Parser)]
-#[command(name = "sfa", version)]
+// The CI sets SFA_VERSION to the tag or the nightly name.
+#[command(name = "sfa", version = option_env!("SFA_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")))]
 struct Cli {
     /// Firmware ZIP, Odin package (AP_*.tar.md5), boot.img(.lz4) or kernel Image
     #[arg(required_unless_present = "list_checks")]

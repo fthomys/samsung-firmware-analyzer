@@ -1,0 +1,174 @@
+# Builds sfa for Windows (x86_64), Linux and macOS (x86_64 and arm64 each).
+# Every push to main replaces the pre-release "nightly"; a tag x.y.z (1.0.0)
+# makes a GitHub release.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        run: |
+          if [[ $GITHUB_REF == refs/tags/* ]]; then
+            echo "version=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=nightly-$(date -u +%Y%m%d)-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo test --locked --release
+      - run: cargo clippy --locked --release --all-targets -- -D warnings
+
+  # static musl binaries, so they run on any distribution; the arm64 one is
+  # cross-compiled, since private repositories get no free arm64 runners
+  linux:
+    needs: version
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            target: x86_64-unknown-linux-musl
+          - arch: aarch64
+            target: aarch64-unknown-linux-musl
+    env:
+      SFA_VERSION: ${{ needs.version.outputs.version }}
+      # no C dependencies, so rust-lld can link without a cross gcc
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Package
+        run: |
+          name="sfa-$SFA_VERSION-linux-${{ matrix.arch }}"
+          mkdir -p "dist/$name"
+          cp "target/${{ matrix.target }}/release/sfa" README.md LICENSE "dist/$name/"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/sfa-${{ needs.version.outputs.version }}-linux-${{ matrix.arch }}.tar.gz
+          archive: false
+          if-no-files-found: error
+
+  # one runner for both: macOS minutes count tenfold in private repositories,
+  # and the Apple toolchain builds x86_64 on arm64 as well
+  macos:
+    needs: version
+    runs-on: macos-15
+    env:
+      SFA_VERSION: ${{ needs.version.outputs.version }}
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Build and package
+        run: |
+          for pair in arm64:aarch64-apple-darwin x86_64:x86_64-apple-darwin; do
+            arch=${pair%%:*}
+            target=${pair#*:}
+            cargo build --release --locked --target "$target"
+            name="sfa-$SFA_VERSION-macos-$arch"
+            mkdir -p "dist/$name"
+            cp "target/$target/release/sfa" README.md LICENSE "dist/$name/"
+            tar -C dist -czf "dist/$name.tar.gz" "$name"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/sfa-${{ needs.version.outputs.version }}-macos-arm64.tar.gz
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/sfa-${{ needs.version.outputs.version }}-macos-x86_64.tar.gz
+          archive: false
+          if-no-files-found: error
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    env:
+      SFA_VERSION: ${{ needs.version.outputs.version }}
+      # the C runtime linked in, so the exe needs no Visual C++ redistributable
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --locked
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "sfa-$env:SFA_VERSION-windows-x86_64"
+          New-Item -ItemType Directory -Path "dist\$name" | Out-Null
+          Copy-Item target\release\sfa.exe, README.md, LICENSE "dist\$name\"
+          Compress-Archive -Path "dist\$name" -DestinationPath "dist\$name.zip"
+      # packed like any artifact: one uploaded unpacked is a zip itself, and
+      # download-artifact would unpack the folder out of it
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sfa-${{ needs.version.outputs.version }}-windows-x86_64.zip
+          path: dist/sfa-${{ needs.version.outputs.version }}-windows-x86_64.zip
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [version, test, linux, macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh release create "$VERSION" dist/*.tar.gz dist/*.zip --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "sfa $VERSION" --generate-notes
+
+  # one pre-release, replaced by every push to main; never marked the latest
+  nightly:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [version, test, linux, macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Nightly
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh release delete nightly --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create nightly dist/*.tar.gz dist/*.zip --repo "$GITHUB_REPOSITORY" \
+            --prerelease --latest=false --target "$GITHUB_SHA" --title "sfa nightly" \
+            --notes "The newest build of main, $VERSION (commit ${GITHUB_SHA::7}), made for every push. Tagged versions are the releases."

@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.100"
 description = "Reads a Samsung firmware package and reports Android version, kernel, security patch and whether known kernel exploits still work"
 license = "GPL-3.0-or-later"
+repository = "https://github.com/fthomys/samsung-firmware-analyzer"
 
 [[bin]]
 name = "sfa"
