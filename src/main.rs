@@ -1,37 +1,73 @@
+mod analyze;
 mod arm64;
 mod bootimg;
+mod buildprop;
 mod checks;
 mod kallsyms;
 mod kernel;
+mod report;
+mod samsung;
 
-use std::path::PathBuf;
+use std::io::{IsTerminal, Write};
+use std::path::Path;
+use std::process::ExitCode;
 
 use anyhow::{Context as _, Result, bail};
 use clap::Parser;
 
-/// Shows the kernel inside a boot image and whether known exploits still work on it.
+use analyze::{Options, Stage};
+use report::{Report, Style};
+
+/// Reads a Samsung firmware package and reports the Android version, kernel,
+/// security patch and whether known kernel exploits still work on it.
 #[derive(Parser)]
 #[command(name = "sfa", version)]
 struct Cli {
-    /// boot.img or kernel Image
+    /// Firmware ZIP, Odin package (AP_*.tar.md5), boot.img(.lz4) or kernel Image
     #[arg(required_unless_present = "list_checks")]
-    file: Option<PathBuf>,
+    file: Option<std::path::PathBuf>,
+
+    /// Stop after the kernel checks; skips the build properties behind super.img
+    #[arg(long)]
+    quick: bool,
+
+    /// Print the report as JSON
+    #[arg(long)]
+    json: bool,
+
+    /// Also show the kernel banner, boot header details and every package entry
+    #[arg(short, long)]
+    verbose: bool,
+
+    /// Plain output without colors (NO_COLOR works too)
+    #[arg(long)]
+    no_color: bool,
 
     /// List the exploit checks and exit
     #[arg(long)]
     list_checks: bool,
 
     /// List kernel symbols whose name contains TEXT
-    #[arg(long, value_name = "TEXT")]
+    #[arg(long, value_name = "TEXT", help_heading = "Writing checks")]
     symbols: Option<String>,
 
     /// Save the machine code of a kernel function to FUNCTION.bin
-    #[arg(long, value_name = "FUNCTION")]
+    #[arg(long, value_name = "FUNCTION", help_heading = "Writing checks")]
     dump_function: Option<String>,
 }
 
-fn main() -> Result<()> {
+fn main() -> ExitCode {
     let cli = Cli::parse();
+    match run(&cli) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("sfa: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(cli: &Cli) -> Result<()> {
     if cli.list_checks {
         for c in checks::all() {
             let title = format!("{} ({})", c.name(), c.cves().join(", "));
@@ -40,102 +76,75 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let path = cli.file.as_deref().expect("clap requires FILE here");
-    let data = std::fs::read(path).with_context(|| format!("cannot open {}", path.display()))?;
-    let header = bootimg::parse_header(&data);
-    let raw = match &header {
-        Some(h) => {
-            let start = h.kernel_offset as usize;
-            data.get(start..start + h.kernel_size as usize)
-                .context("boot image is shorter than its kernel")?
-        }
-        None => &data[..],
-    };
-    let (image, compression) = kernel::decompress(raw)?;
-    let syms = kallsyms::Kallsyms::parse(&image);
 
     if cli.symbols.is_some() || cli.dump_function.is_some() {
-        let Some(syms) = &syms else {
-            bail!("no kernel symbol table (kallsyms) found");
-        };
-        if let Some(text) = &cli.symbols {
-            for s in syms
-                .symbols()
-                .iter()
-                .filter(|s| s.name.contains(text.as_str()))
-            {
-                println!("{:#018x} {} {}", s.addr, s.kind, s.name);
-            }
-        }
-        if let Some(name) = &cli.dump_function {
-            let (start, end) = syms
-                .function(name)
-                .with_context(|| format!("{name} not found"))?;
-            let off = syms
-                .file_offset(start)
-                .context("address below the kernel base")?;
-            let code = image
-                .get(off..off + (end - start) as usize)
-                .context("function lies outside the kernel image")?;
-            let out = format!("{name}.bin");
-            std::fs::write(&out, code).with_context(|| format!("cannot write {out}"))?;
-            println!(
-                "{name}: {start:#x}, {} bytes, image offset {off:#x}, saved to {out}",
-                code.len()
-            );
-        }
-        return Ok(());
+        return symbol_tools(cli, path);
     }
 
-    if let Some(h) = &header {
-        println!("Boot header      v{}, page size {}", h.header_version, h.page_size);
-        if let Some(v) = &h.os_version {
-            println!("Android          {v}");
-        }
-        if let Some(p) = &h.os_patch_level {
-            println!("Patch level      {p}");
-        }
-    }
-    let info = kernel::parse_banner(&image);
-    match &info {
-        Some(k) => {
-            println!("Kernel           {}", k.release);
-            if let Some(b) = &k.gki_branch {
-                println!("GKI branch       {b}");
-            }
-            if let Some(c) = &k.compiler {
-                println!("Compiler         {c}");
-            }
-            if let Some(d) = &k.build_date {
-                println!("Built            {d}");
-            }
-        }
-        None => println!("Kernel           no Linux version string found"),
-    }
-    println!("Compression      {compression}");
-    let config = kernel::ikconfig(&image);
-    if let Some(cfg) = &config {
-        println!("Hardening        {}", kernel::hardening(cfg).join(", "));
-    }
-    match &syms {
-        Some(s) => println!("Symbols          {}", s.len()),
-        None => println!("Symbols          kallsyms not found"),
-    }
+    let style = Style {
+        color: !cli.no_color
+            && std::env::var_os("NO_COLOR").is_none()
+            && std::io::stdout().is_terminal(),
+        verbose: cli.verbose,
+    };
+    let opts = Options {
+        quick: cli.quick,
+        progress: std::io::stderr().is_terminal(),
+    };
 
-    let findings = checks::run_all(&checks::Context {
-        image: &image,
-        kernel: info.as_ref(),
-        symbols: syms.as_ref(),
-        config: config.as_ref(),
-        patch_month: header.as_ref().and_then(|h| h.os_patch_level.as_deref()),
-    });
-    for f in &findings {
-        println!("\n{} ({}): {:?}", f.name, f.cves.join(", "), f.verdict);
-        for e in &f.evidence {
-            println!("  {e}");
+    let mut printed_kernel = false;
+    let mut on_stage = |stage: Stage, r: &Report| {
+        if cli.json {
+            return;
         }
-        for n in &f.notes {
-            println!("  Note: {n}");
+        let mut out = std::io::stdout().lock();
+        if stage == Stage::Kernel || !printed_kernel {
+            let _ = write!(out, "{}", report::render_kernel_part(r, &style));
+            printed_kernel = true;
         }
+        if stage == Stage::Done {
+            let _ = write!(out, "{}", report::render_rest(r, &style));
+        }
+        let _ = out.flush();
+    };
+    let report = analyze::analyze(path, &opts, &mut on_stage)?;
+
+    if cli.json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    }
+    Ok(())
+}
+
+fn symbol_tools(cli: &Cli, path: &Path) -> Result<()> {
+    let image = analyze::kernel_image(path)?;
+    let Some(syms) = kallsyms::Kallsyms::parse(&image) else {
+        bail!("no kernel symbol table (kallsyms) found");
+    };
+    if let Some(text) = &cli.symbols {
+        for s in syms
+            .symbols()
+            .iter()
+            .filter(|s| s.name.contains(text.as_str()))
+        {
+            println!("{:#018x} {} {}", s.addr, s.kind, s.name);
+        }
+    }
+    if let Some(name) = &cli.dump_function {
+        let (start, end) = syms
+            .function(name)
+            .with_context(|| format!("{name} not found"))?;
+        let off = syms
+            .file_offset(start)
+            .context("address below the kernel base")?;
+        let code = image
+            .get(off..off + (end - start) as usize)
+            .context("function lies outside the kernel image")?;
+        let out = format!("{name}.bin");
+        std::fs::write(&out, code).with_context(|| format!("cannot write {out}"))?;
+        println!(
+            "{name}: {start:#x}, {} bytes, image offset {off:#x}, saved to {out}",
+            code.len()
+        );
     }
     Ok(())
 }
