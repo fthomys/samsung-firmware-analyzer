@@ -3,7 +3,8 @@
 Rust CLI (`sfa`) that reads a Samsung firmware package (the downloaded ZIP,
 Odin's `AP_….tar.md5`, a `boot.img` or a kernel `Image`) and reports the
 Android and One UI version, security patch, kernel, bootloader revision and
-whether kernel exploits still work on it. Start with `README.md`.
+whether kernel exploits still work on it. Start with `README.md`, then
+`docs/README.md`.
 
 | Path | What |
 |---|---|
@@ -24,8 +25,9 @@ whether kernel exploits still work on it. Start with `README.md`.
   claim fixes the kernel lacks, and Google backports fixes into older
   versions. The patch level may only add a note.
 - A new or changed check is tested on real kernels, one before and one
-  after the fix for every GKI branch it covers (README, "Writing a check",
-  has the ci.android.com URL). Report what was tested and what was not.
+  after the fix for every GKI branch it covers (`docs/development.md`,
+  "Writing a check", has the ci.android.com URL), and the table in
+  `docs/dirty-frag.md` shows how. Report what was tested and what was not.
 - `UNKNOWN` beats a guess: code that is not recognised is reported as such.
 - Commit only when the owner asks. Commit messages are one line describing
   the change, with no body and no trailers.
@@ -45,7 +47,9 @@ whether kernel exploits still work on it. Start with `README.md`.
   arm64 one is linked with `rust-lld` on an x86_64 runner.
 - Never commit firmware, boot images or kernels. Test inputs stay in the
   scratchpad.
-- Keep `README.md` and this file current in the same commit as the change.
+- The README stays at the essentials; details go to a page in `docs/`.
+  Keep `README.md`, `docs/` and this file current in the same commit as
+  the change.
 
 ## Commands
 
@@ -60,4 +64,4 @@ target/release/sfa --dump-function esp_input boot.img
 
 A tag `x.y.z` (`git tag 1.0.0 && git push origin 1.0.0`) makes a GitHub
 release with the binaries for Windows, Linux and macOS; every push to
-`main` replaces the pre-release `nightly` (`.github/workflows/build.yml`).
+`main` replaces the pre-release `nightly` (`docs/development.md`).
