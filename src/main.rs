@@ -1,4 +1,6 @@
+mod arm64;
 mod bootimg;
+mod checks;
 mod kallsyms;
 mod kernel;
 
@@ -7,12 +9,17 @@ use std::path::PathBuf;
 use anyhow::{Context as _, Result, bail};
 use clap::Parser;
 
-/// Shows the kernel inside a boot image: version, hardening and symbols.
+/// Shows the kernel inside a boot image and whether known exploits still work on it.
 #[derive(Parser)]
 #[command(name = "sfa", version)]
 struct Cli {
     /// boot.img or kernel Image
-    file: PathBuf,
+    #[arg(required_unless_present = "list_checks")]
+    file: Option<PathBuf>,
+
+    /// List the exploit checks and exit
+    #[arg(long)]
+    list_checks: bool,
 
     /// List kernel symbols whose name contains TEXT
     #[arg(long, value_name = "TEXT")]
@@ -25,8 +32,15 @@ struct Cli {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    let data = std::fs::read(&cli.file)
-        .with_context(|| format!("cannot open {}", cli.file.display()))?;
+    if cli.list_checks {
+        for c in checks::all() {
+            let title = format!("{} ({})", c.name(), c.cves().join(", "));
+            println!("{:<12}{title:<30}{}", c.id(), c.summary());
+        }
+        return Ok(());
+    }
+    let path = cli.file.as_deref().expect("clap requires FILE here");
+    let data = std::fs::read(path).with_context(|| format!("cannot open {}", path.display()))?;
     let header = bootimg::parse_header(&data);
     let raw = match &header {
         Some(h) => {
@@ -81,7 +95,8 @@ fn main() -> Result<()> {
             println!("Patch level      {p}");
         }
     }
-    match kernel::parse_banner(&image) {
+    let info = kernel::parse_banner(&image);
+    match &info {
         Some(k) => {
             println!("Kernel           {}", k.release);
             if let Some(b) = &k.gki_branch {
@@ -97,12 +112,30 @@ fn main() -> Result<()> {
         None => println!("Kernel           no Linux version string found"),
     }
     println!("Compression      {compression}");
-    if let Some(cfg) = kernel::ikconfig(&image) {
-        println!("Hardening        {}", kernel::hardening(&cfg).join(", "));
+    let config = kernel::ikconfig(&image);
+    if let Some(cfg) = &config {
+        println!("Hardening        {}", kernel::hardening(cfg).join(", "));
     }
     match &syms {
         Some(s) => println!("Symbols          {}", s.len()),
         None => println!("Symbols          kallsyms not found"),
+    }
+
+    let findings = checks::run_all(&checks::Context {
+        image: &image,
+        kernel: info.as_ref(),
+        symbols: syms.as_ref(),
+        config: config.as_ref(),
+        patch_month: header.as_ref().and_then(|h| h.os_patch_level.as_deref()),
+    });
+    for f in &findings {
+        println!("\n{} ({}): {:?}", f.name, f.cves.join(", "), f.verdict);
+        for e in &f.evidence {
+            println!("  {e}");
+        }
+        for n in &f.notes {
+            println!("  Note: {n}");
+        }
     }
     Ok(())
 }
