@@ -239,4 +239,5 @@ GPL-3.0-or-later, see [LICENSE](LICENSE).
 This project was written by AI. Claude (Anthropic), working in Claude
 Code, wrote the code, the Dirty Frag check and this documentation. The
 maintainer set the goals, chose the language, tested it on real firmware
-and decided what went in.
+and decided what went in. `CLAUDE.md` holds the rules Claude works by in
+this repository.
