@@ -63,5 +63,7 @@ target/release/sfa --dump-function esp_input boot.img
 ```
 
 A tag `x.y.z` (`git tag 1.0.0 && git push origin 1.0.0`) makes a GitHub
-release with the binaries for Windows, Linux and macOS; every push to
-`main` replaces the pre-release `nightly` (`docs/development.md`).
+release with the binaries for Windows, Linux and macOS and the version's
+section of `CHANGELOG.md` as its notes, so the section and the version in
+`Cargo.toml` come before the tag; every push to `main` replaces the
+pre-release `nightly` (`docs/development.md`).

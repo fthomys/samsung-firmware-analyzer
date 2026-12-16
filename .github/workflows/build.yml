@@ -1,6 +1,6 @@
 # Builds sfa for Windows (x86_64), Linux and macOS (x86_64 and arm64 each).
 # Every push to main replaces the pre-release "nightly"; a tag x.y.z (1.0.0)
-# makes a GitHub release.
+# makes a GitHub release with its section of CHANGELOG.md as the notes.
 name: Build
 
 on:
@@ -139,6 +139,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: dist
@@ -148,8 +149,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
+          awk -v v="$VERSION" '$1 == "##" { on = ($2 == v); next } on' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no section for $VERSION"
+            exit 1
+          fi
           gh release create "$VERSION" dist/*.tar.gz dist/*.zip --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --title "sfa $VERSION" --generate-notes
+            --verify-tag --title "sfa $VERSION" --notes-file notes.md
 
   # one pre-release, replaced by every push to main; never marked the latest
   nightly:

@@ -21,7 +21,7 @@ tag `x.y.z`:
 | Event | Result |
 |---|---|
 | push to `main` | the pre-release `nightly` is replaced with the new binaries |
-| tag `1.0.0` (`git tag 1.0.0 && git push origin 1.0.0`) | a GitHub release `1.0.0` |
+| tag `1.0.0` (`git tag 1.0.0 && git push origin 1.0.0`) | a GitHub release `1.0.0`; its notes are the `## 1.0.0` section of `CHANGELOG.md`, and the release fails without one |
 
 | System | Build |
 |---|---|
