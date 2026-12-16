@@ -70,9 +70,17 @@ fn main() -> ExitCode {
 
 fn run(cli: &Cli) -> Result<()> {
     if cli.list_checks {
-        for c in checks::all() {
-            let title = format!("{} ({})", c.name(), c.cves().join(", "));
-            println!("{:<12}{title:<30}{}", c.id(), c.summary());
+        let rows: Vec<_> = checks::all()
+            .iter()
+            .map(|c| {
+                let title = format!("{} ({})", c.name(), c.cves().join(", "));
+                (c.id(), title, c.summary())
+            })
+            .collect();
+        let id_w = rows.iter().map(|r| r.0.len()).max().unwrap_or(0) + 3;
+        let title_w = rows.iter().map(|r| r.1.len()).max().unwrap_or(0) + 3;
+        for (id, title, summary) in rows {
+            println!("{id:<id_w$}{title:<title_w$}{summary}");
         }
         return Ok(());
     }
