@@ -35,48 +35,52 @@ Options, speed and where each value comes from: [docs/usage.md](docs/usage.md).
 
 ## Example
 
-The Galaxy S26 Ultra firmware S948BXXS4AZHL, the ZIP as downloaded:
+The Galaxy S26 Ultra firmware S948BXXS7BZL3, the ZIP as downloaded:
 
 ```
-$ sfa AP_S948BXXS4AZHL_S948BXXS4AZHL_MQB113932606_REV00_user_low_ship_MULTI_CERT_meta_OS16.tar.md5.zip
-AP_S948BXXS4AZHL_S948BXXS4AZHL_MQB113932606_REV00_user_low_ship_MULTI_CERT_meta_OS16.tar.md5
-in AP_S948BXXS4AZHL_S948BXXS4AZHL_MQB113932606_REV00_user_low_ship_MULTI_CERT_meta_OS16.tar.md5.zip
+$ sfa AP_S948BXXS7BZL3_S948BXXS7BZL3_MQB118104671_REV00_user_low_ship_MULTI_CERT_meta_OS17.tar.md5.zip
+AP_S948BXXS7BZL3_S948BXXS7BZL3_MQB118104671_REV00_user_low_ship_MULTI_CERT_meta_OS17.tar.md5
+in AP_S948BXXS7BZL3_S948BXXS7BZL3_MQB118104671_REV00_user_low_ship_MULTI_CERT_meta_OS17.tar.md5.zip
 
 Firmware
-  Build            S948BXXS4AZHL
+  Build            S948BXXS7BZL3
   Model            SM-S948B, region XX
-  Released         August 2026, build L
+  Released         December 2026, build 3
   Update type      S (security update)
-  Bootloader rev   4  (once flashed, firmware with a lower revision is refused)
-  OS upgrades      0 since launch
+  Bootloader rev   7  (once flashed, firmware with a lower revision is refused)
+  OS upgrades      1 since launch
   Android          16.0.0 (boot header)
-  Patch level      2026-08 (boot header)
+  Patch level      2026-12 (boot header)
 
 Kernel
-  Version          6.12.30-android16-5-pd30ff70-abogkiS948BXXS4AZHL-4k
+  Version          6.12.69-android16-6-p84ec37b-abogkiS948BXXS7BZL3-4k
   GKI branch       android16-6.12, 4k pages
   Compiler         clang 19.0.1
-  Built            Wed Aug 26 01:39:01 UTC 2026
+  Built            Thu Dec  3 02:12:53 UTC 2026
   Hardening        Samsung uH hypervisor, RKP, KDP, DEFEX, CFI, shadow call stack, PAC, MTE, KASLR, stack protector
-  Analysis         128307 symbols, config embedded
+  Analysis         133564 symbols, config embedded
 
 Exploit checks
-  Dirty Frag (CVE-2026-43284)                 VULNERABLE
-    esp_input: in-place fast path has no shared-frag check
-    esp6_input: in-place fast path has no shared-frag check
+  Dirty Frag (CVE-2026-43284)                 PATCHED
+    esp_input: in-place fast path checks for shared frags
+    __ip_append_data: marks spliced frags as shared
+    esp6_input: in-place fast path checks for shared frags
+    __ip6_append_data: marks spliced frags as shared
+  Wacom touch UAF (CVE-2026-99491)            VULNERABLE
+    wacom_remove_shared_data: leaves shared->touch_input pointing at the removed touch device
 
 Build properties (meta-data/fota.zip)
   Model            SM-S948B
-  Android          16, SDK 36.1
-  One UI           8.5
-  Security patch   2026-08-05
-  Build ID         BP4A.251205.006 (vendor BP2A.250605.031.A3)
-  Fingerprint      samsung/m3qxxx/qssi_64:16/BP4A.251205.006/S948BXXS4AZHL:user/release-keys
-  Built            Wed Aug 26 10:32:44 KST 2026
+  Android          17, SDK 37.0
+  One UI           9.0
+  Security patch   2026-12-05
+  Build ID         CP2A.260605.016 (vendor BP2A.250605.031.A3)
+  Fingerprint      samsung/m3qxxx/qssi_64:17/CP2A.260605.016/S948BXXS7BZL3:user/release-keys
+  Built            Thu Dec  3 11:20:13 KST 2026
   Device           m3q (m3qxxx)
   Platform         canoe (QTI)
   Launch API level 36
-  Based on         S948BXXU2AZDE_OXM2AZDE
+  Based on         S948BXXU5BZJA_OXM5BZJA
   Build type       user, release-keys
 
 Package
@@ -84,16 +88,18 @@ Package
   Size             14.7 GB (compressed)
 ```
 
-How the Dirty Frag check works and what it was tested on:
-[docs/dirty-frag.md](docs/dirty-frag.md).
+How the checks work and what they were tested on:
+[docs/dirty-frag.md](docs/dirty-frag.md),
+[docs/wacom-touch-uaf.md](docs/wacom-touch-uaf.md).
 
 ## Status
 
 | Part | State |
 |---|---|
-| Firmware ZIP, Odin package (`.tar.md5`), `boot.img(.lz4)`, kernel `Image` | works; tested with S948BXXS4AZHL (Galaxy S26 Ultra, Android 16) |
+| Firmware ZIP, Odin package (`.tar.md5`), `boot.img(.lz4)`, kernel `Image` | works; tested with S948BXXS4AZHL and S948BXXS7BZL3 (Galaxy S26 Ultra, Android 16 and 17) |
 | Build properties from `meta-data/fota.zip` | works; older firmware without it gets the kernel part only |
 | Dirty Frag check (CVE-2026-43284) | tested on Google's GKI kernels 5.10 to 6.12 and S948BXXS4AZHL |
+| Wacom touch UAF check (CVE-2026-99491, used by 1Root-S26) | tested on Google's GKI kernels 5.10 to 6.18, S948BXXS7BZL3 and S948BXXU7ZZLC |
 | Linux x86-64 | tested |
 | Linux arm64 | built by the CI; tried under qemu |
 | Windows, macOS | built by the CI, not tried yet |
@@ -108,7 +114,7 @@ GPL-3.0-or-later, see [LICENSE](LICENSE).
 ## AI disclosure
 
 This project was written by AI. Claude (Anthropic), working in Claude
-Code, wrote the code, the Dirty Frag check and this documentation. The
+Code, wrote the code, the exploit checks and this documentation. The
 maintainer set the goals, chose the language, tested it on real firmware
 and decided what went in. `CLAUDE.md` holds the rules Claude works by in
 this repository.

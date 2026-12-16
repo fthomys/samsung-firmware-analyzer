@@ -48,7 +48,7 @@ properties are in `meta-data/fota.zip` at the end, behind `super.img`:
 | Firmware: build, model, region, bootloader revision | the package's file name (`S948B XX S 4 A Z H L`: model, region, update type, bootloader revision, OS upgrades, year, month, build) |
 | Android, patch level marked "boot header" | the header of `boot.img`, which holds the month but not the day |
 | Kernel | the `Linux version` line and the embedded config (`CONFIG_IKCONFIG`) of the kernel in `boot.img` |
-| Exploit checks | the kernel's code, found through its symbol table (kallsyms), see [dirty-frag.md](dirty-frag.md) |
+| Exploit checks | the kernel's code, found through its symbol table (kallsyms), see [dirty-frag.md](dirty-frag.md) and [wacom-touch-uaf.md](wacom-touch-uaf.md) |
 | Build properties | `SYSTEM/build.prop` and `VENDOR/build.prop` in `meta-data/fota.zip` |
 
 The bootloader revision matters for flashing by hand: once a firmware with

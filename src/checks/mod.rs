@@ -5,6 +5,7 @@
 //! and add it to [`all`]. The README has a walkthrough.
 
 pub mod dirtyfrag;
+pub mod wacomtouch;
 
 use std::collections::BTreeMap;
 
@@ -72,7 +73,10 @@ pub trait Check {
 }
 
 pub fn all() -> Vec<Box<dyn Check>> {
-    vec![Box::new(dirtyfrag::DirtyFrag)]
+    vec![
+        Box::new(dirtyfrag::DirtyFrag),
+        Box::new(wacomtouch::WacomTouch),
+    ]
 }
 
 pub fn run_all(ctx: &Context) -> Vec<Finding> {

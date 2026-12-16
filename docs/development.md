@@ -69,7 +69,10 @@ impl Check for MyCheck {
 
 `src/checks/dirtyfrag.rs` is a complete example, with a small register
 tracker over `arm64::decode()` ([dirty-frag.md](dirty-frag.md) explains
-what it looks for). Find and dump a function, then disassemble it:
+what it looks for). Its tracker reads straight-line code; when the compiler
+spreads the pattern over several branches, `src/checks/wacomtouch.rs`
+follows every path through the function instead. Find and dump a function,
+then disassemble it:
 
 ```
 sfa --symbols esp_input boot.img
@@ -80,5 +83,8 @@ cstool -s arm64 "$(xxd -p esp_input.bin | tr -d '\n')"
 Test a check on a kernel before and one after the fix. Google publishes its
 GKI kernels by build ID:
 `https://ci.android.com/builds/submitted/<build id>/kernel_aarch64/latest/raw/boot.img`
-(`Image.lz4` for 5.10). The build IDs are in the JSON files linked from the
-GKI release builds pages on source.android.com.
+(`Image.lz4` for 5.10). The build IDs of the releases are in the JSON files
+linked from the GKI release builds pages on source.android.com (field
+`kernel_bid`). The newest build of a branch:
+`https://ci.android.com/builds/latest/branches/aosp_kernel-common-android16-6.12/targets/kernel_aarch64/view/BUILD_INFO`
+redirects to a URL with its build ID.
