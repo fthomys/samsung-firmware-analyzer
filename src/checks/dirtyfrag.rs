@@ -282,12 +282,31 @@ fn scan(code: &[u8]) -> Scan {
                     out.flag_sets.push((k, 0, mask));
                 }
             }
-            Insn::Call => {
+            Insn::Call { .. } => {
                 for r in (0..=18).chain([30]) {
                     regs[r] = Val::Unknown;
                 }
             }
-            Insn::Other { writes: Some(r) } => set(&mut regs, r, Val::Unknown),
+            Insn::LoadIndexed { rt, rn, .. } => {
+                set(&mut regs, rn, Val::Unknown);
+                set(&mut regs, rt, Val::Unknown);
+            }
+            Insn::LoadPair {
+                rt,
+                rt2,
+                rn,
+                writeback,
+            } => {
+                set(&mut regs, rt, Val::Unknown);
+                set(&mut regs, rt2, Val::Unknown);
+                if writeback {
+                    set(&mut regs, rn, Val::Unknown);
+                }
+            }
+            Insn::StoreIndexed { rn, .. } => set(&mut regs, rn, Val::Unknown),
+            Insn::AddImm { rd, .. } | Insn::Mov { rd, .. } | Insn::Other { writes: Some(rd) } => {
+                set(&mut regs, rd, Val::Unknown)
+            }
             _ => {}
         }
     }
